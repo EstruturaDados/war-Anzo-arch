@@ -1,144 +1,177 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include <time.h>
 
-// Códigos ANSI para cores
+#define MAX_TERRITORIOS 5
+#define MAX_NOME 30
+
+// Cores ANSI
 #define ANSI_RESET   "\033[0m"
 #define ANSI_RED     "\033[31m"
 #define ANSI_GREEN   "\033[32m"
 #define ANSI_YELLOW  "\033[33m"
 #define ANSI_CYAN    "\033[36m"
 
-struct Territorio {
-    char nome[50];
-    char cor[20];
+typedef enum {
+    CONQUISTAR_3,
+    DESTRUIR_VERDE
+} Missao;
+
+typedef struct {
+    char nome[MAX_NOME];
+    char cor[MAX_NOME];
     int tropas;
-};
+    int dono; // 0 = jogador 1, 1 = jogador 2
+} Territorio;
 
-void remove_newline(char *str) {
-    str[strcspn(str, "\n")] = '\0';
+typedef struct {
+    char nome[MAX_NOME];
+    Missao missao;
+    int conquistas;
+} Jogador;
+
+void inicializarMapa(Territorio *mapa) {
+    const char *nomes[] = {"América", "Europa", "Ásia", "África", "Oceania"};
+    const char *cores[] = {"Verde", "Vermelho", "Azul", "Amarelo", "Preto"};
+
+    for (int i = 0; i < MAX_TERRITORIOS; i++) {
+        strcpy(mapa[i].nome, nomes[i]);
+        strcpy(mapa[i].cor, cores[i % 5]);
+        mapa[i].tropas = 3 + rand() % 3; // 3 a 5 tropas
+        mapa[i].dono = i % 2; // alterna donos entre jogadores
+    }
 }
 
-int validar_string(const char *str) {
-    for (int i = 0; str[i] != '\0'; i++) {
-        if (!isalpha(str[i]) && str[i] != ' ') {
-            return 0;
-        }
+void mostrarMapa(const Territorio *mapa) {
+    printf(ANSI_CYAN "\n🌍 Mapa Atual:\n" ANSI_RESET);
+    for (int i = 0; i < MAX_TERRITORIOS; i++) {
+        printf("[%d] %s | Cor: %s | Tropas: %d | Dono: Jogador %d\n",
+               i + 1, mapa[i].nome, mapa[i].cor, mapa[i].tropas, mapa[i].dono + 1);
     }
-    return 1;
 }
 
-void simular_batalha(struct Territorio *mapa, int atacante, int defensor) {
-    if (atacante == defensor) {
-        printf(ANSI_RED "Um território não pode atacar a si mesmo.\n" ANSI_RESET);
+void exibirMissao(const Jogador *j) {
+    printf(ANSI_YELLOW "\n🎯 Missão de %s: ", j->nome);
+    if (j->missao == CONQUISTAR_3) {
+        printf("Conquistar 3 territórios\n" ANSI_RESET);
+    } else {
+        printf("Destruir o exército Verde\n" ANSI_RESET);
+    }
+}
+
+void sortearMissoes(Jogador *jogadores) {
+    jogadores[0].missao = rand() % 2;
+    jogadores[1].missao = rand() % 2;
+}
+
+void simularBatalha(Territorio *mapa, int at, int def, Jogador *jogadores) {
+    // Apenas jogador 1 ataca, e defensor deve ser do jogador 2
+    if (mapa[at].dono != 0) {
+        printf(ANSI_RED "⚠️ Território atacante não pertence ao Jogador 1.\n" ANSI_RESET);
+        return;
+    }
+    if (mapa[def].dono == 0) {
+        printf(ANSI_RED "⚠️ Território defensor não pertence ao Jogador 2.\n" ANSI_RESET);
+        return;
+    }
+    if (at == def) {
+        printf(ANSI_RED "⚠️ Atacante e defensor não podem ser o mesmo território.\n" ANSI_RESET);
+        return;
+    }
+    if (mapa[at].tropas <= 1) {
+        printf(ANSI_RED "⚠️ Território atacante precisa ter mais de 1 tropa para atacar.\n" ANSI_RESET);
         return;
     }
 
-    if (mapa[atacante].tropas <= 1) {
-        printf(ANSI_RED "O território %s não tem tropas suficientes para atacar.\n" ANSI_RESET, mapa[atacante].nome);
-        return;
-    }
+    int dado_at = rand() % 6 + 1;
+    int dado_def = rand() % 6 + 1;
 
-    if (mapa[defensor].tropas <= 0) {
-        printf(ANSI_YELLOW "O território %s já foi conquistado.\n" ANSI_RESET, mapa[defensor].nome);
-        return;
-    }
+    printf(ANSI_CYAN "\n🎲 Ataque: %s vs %s\n" ANSI_RESET, mapa[at].nome, mapa[def].nome);
+    printf("Atacante rolou: %d | Defensor rolou: %d\n", dado_at, dado_def);
 
-    int dado_ataque = rand() % 6 + 1;
-    int dado_defesa = rand() % 6 + 1;
-
-    printf(ANSI_CYAN "\n🎲 Batalha entre %s (atacante) e %s (defensor)\n" ANSI_RESET,
-           mapa[atacante].nome, mapa[defensor].nome);
-    printf("Dado do atacante: %d\n", dado_ataque);
-    printf("Dado do defensor: %d\n", dado_defesa);
-
-    if (dado_ataque >= dado_defesa) {
-        mapa[defensor].tropas--;
-        printf(ANSI_GREEN "✅ O defensor perdeu 1 tropa!\n" ANSI_RESET);
-
-        if (mapa[defensor].tropas <= 0) {
-            printf(ANSI_GREEN "🏳️ O território %s foi conquistado por %s!\n" ANSI_RESET,
-                   mapa[defensor].nome, mapa[atacante].nome);
-            strcpy(mapa[defensor].cor, mapa[atacante].cor);
-            mapa[defensor].tropas = 1;
-            mapa[atacante].tropas--;
+    if (dado_at >= dado_def) {
+        mapa[def].tropas--;
+        printf(ANSI_GREEN "✅ Defesa perdeu 1 tropa!\n" ANSI_RESET);
+        if (mapa[def].tropas <= 0) {
+            printf(ANSI_GREEN "🏳️ %s foi conquistado!\n" ANSI_RESET, mapa[def].nome);
+            mapa[def].dono = 0;
+            mapa[def].tropas = 1;
+            mapa[at].tropas--;
+            jogadores[0].conquistas++;
         }
     } else {
-        printf(ANSI_YELLOW "🛡️ O defensor resistiu ao ataque!\n" ANSI_RESET);
+        printf(ANSI_RED "❌ Ataque falhou.\n" ANSI_RESET);
+        mapa[at].tropas--;
     }
-
-    printf("Status após a batalha:\n");
-    printf("%s: %d tropas\n", mapa[atacante].nome, mapa[atacante].tropas);
-    printf("%s: %d tropas\n\n", mapa[defensor].nome, mapa[defensor].tropas);
 }
 
-void mostrar_mapa(struct Territorio *mapa, int n) {
-    printf(ANSI_CYAN "\n📍 Estado Atual do Mapa:\n" ANSI_RESET);
-    for (int i = 0; i < n; i++) {
-        printf("[%d] %s | Cor: %s | Tropas: %d\n", i + 1,
-               mapa[i].nome, mapa[i].cor, mapa[i].tropas);
+int verificarMissao(Jogador *j, const Territorio *mapa) {
+    if (j->missao == CONQUISTAR_3) {
+        return j->conquistas >= 3;
+    } else { // DESTRUIR_VERDE
+        for (int i = 0; i < MAX_TERRITORIOS; i++) {
+            if (strcmp(mapa[i].cor, "Verde") == 0 && mapa[i].dono != 0) {
+                return 0;
+            }
+        }
+        return 1;
     }
-    printf("\n");
+}
+
+void menu(Territorio *mapa, Jogador *jogadores) {
+    int opcao;
+    do {
+        mostrarMapa(mapa);
+        printf(ANSI_YELLOW "\n🎮 Menu:\n1 - Atacar\n2 - Verificar Missão\n0 - Sair\nEscolha: " ANSI_RESET);
+        if (scanf("%d", &opcao) != 1) {
+            while(getchar() != '\n'); // limpa buffer
+            opcao = -1;
+        }
+        getchar(); // limpa buffer
+
+        if (opcao == 1) {
+            int at, def;
+            printf("Escolha território ATACANTE (1-%d): ", MAX_TERRITORIOS);
+            scanf("%d", &at);
+            printf("Escolha território DEFENSOR (1-%d): ", MAX_TERRITORIOS);
+            scanf("%d", &def);
+            getchar();
+            if (at < 1 || at > MAX_TERRITORIOS || def < 1 || def > MAX_TERRITORIOS) {
+                printf(ANSI_RED "Entrada inválida. Tente novamente.\n" ANSI_RESET);
+                continue;
+            }
+            simularBatalha(mapa, at - 1, def - 1, jogadores);
+        } else if (opcao == 2) {
+            exibirMissao(&jogadores[0]);
+            if (verificarMissao(&jogadores[0], mapa)) {
+                printf(ANSI_GREEN "🎉 Você já cumpriu sua missão!\n" ANSI_RESET);
+            } else {
+                printf(ANSI_YELLOW "🚧 Missão ainda não cumprida.\n" ANSI_RESET);
+            }
+        } else if (opcao == 0) {
+            printf("Saindo do jogo...\n");
+        } else {
+            printf(ANSI_RED "Opção inválida. Tente novamente.\n" ANSI_RESET);
+        }
+
+        if (verificarMissao(&jogadores[0], mapa)) {
+            printf(ANSI_GREEN "\n🎉 Missão cumprida! %s venceu!\n" ANSI_RESET, jogadores[0].nome);
+            break;
+        }
+
+    } while (opcao != 0);
 }
 
 int main() {
-    int n = 5;
-    struct Territorio *mapa = calloc(n, sizeof(struct Territorio));
-    if (mapa == NULL) {
-        printf(ANSI_RED "Erro ao alocar memória.\n" ANSI_RESET);
-        return 1;
-    }
+    srand(time(NULL));
+    Territorio mapa[MAX_TERRITORIOS];
+    Jogador jogadores[2] = { {"Jogador 1", 0, 0}, {"Jogador 2", 0, 0} };
 
-    srand(time(NULL)); // Inicializa rand()
+    inicializarMapa(mapa);
+    sortearMissoes(jogadores);
+    exibirMissao(&jogadores[0]);
+    menu(mapa, jogadores);
 
-    // Cadastro
-    printf(ANSI_CYAN "=== Cadastro dos Territórios ===\n" ANSI_RESET);
-    for (int i = 0; i < n; i++) {
-        do {
-            printf(ANSI_YELLOW "Nome do território %d: " ANSI_RESET, i + 1);
-            fgets(mapa[i].nome, 50, stdin);
-            remove_newline(mapa[i].nome);
-        } while (!validar_string(mapa[i].nome));
-
-        do {
-            printf(ANSI_YELLOW "Cor do exército: " ANSI_RESET);
-            fgets(mapa[i].cor, 20, stdin);
-            remove_newline(mapa[i].cor);
-        } while (!validar_string(mapa[i].cor));
-
-        int resultado;
-        do {
-            printf(ANSI_YELLOW "Número de tropas: " ANSI_RESET);
-            resultado = scanf("%d", &mapa[i].tropas);
-            while (getchar() != '\n');
-        } while (resultado != 1 || mapa[i].tropas < 1);
-    }
-
-    // Loop de batalhas
-    int continuar;
-    do {
-        mostrar_mapa(mapa, n);
-
-        int at, def;
-        printf(ANSI_YELLOW "Escolha o território ATACANTE (1 a %d): " ANSI_RESET, n);
-        scanf("%d", &at);
-        printf(ANSI_YELLOW "Escolha o território DEFENSOR (1 a %d): " ANSI_RESET, n);
-        scanf("%d", &def);
-        while (getchar() != '\n');
-
-        if (at < 1 || at > n || def < 1 || def > n) {
-            printf(ANSI_RED "Índices inválidos. Tente novamente.\n" ANSI_RESET);
-        } else {
-            simular_batalha(mapa, at - 1, def - 1);
-        }
-
-        printf(ANSI_YELLOW "Deseja realizar outra batalha? (1 = Sim, 0 = Não): " ANSI_RESET);
-        scanf("%d", &continuar);
-        while (getchar() != '\n');
-    } while (continuar == 1);
-
-    free(mapa);
     return 0;
 }
